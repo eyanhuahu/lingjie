@@ -106,6 +106,8 @@ const sandbox = {
     return Promise.resolve(new Response("not found", { status: 404 }));
   },
   window: {},
+  matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+  localStorage: { getItem: () => null, setItem() {} },
   document: {
     createElement: (tag) => makeElement(tag),
     createTextNode: (t) => ({ tagName: "#TEXT", textContent: String(t ?? ""), children: [] }),
@@ -262,6 +264,65 @@ for (const item of built.items) {
   }
 }
 
+// ---- 6b. 配方里的材料名：有同名卡片就必须是链接 ----
+// 配方行由 app.js 的 parseRecipe 渲染。玩家的诉求是「材料点一下能跳到它的词条」，
+// 所以这里把真实的 app.js 跑起来（去掉末尾自动 init），用它的 parseRecipe 渲染每条配方，
+// 逐个核对：材料名有同名卡片的，必须渲染出指向该卡片的 <a class="xref">。
+// 原版材料本站没有词条，匹配不到就保持纯文本，不算失败。
+const APP_JS = path.join(ROOT, "site", "app.js");
+function loadAppForRecipeCheck() {
+  const source = fs.readFileSync(APP_JS, "utf8");
+  const cut = source.lastIndexOf("\ninit().catch(");
+  if (cut < 0) throw new Error("site/app.js 的结构变了：找不到末尾的 init().catch，无法只加载函数定义");
+  const runner = `${source.slice(0, cut)}\n;globalThis.__wikiApp = { state, buildIndex, parseRecipe };`;
+  vm.runInContext(runner, sandbox, { filename: "app.js" });
+  const app = sandbox.__wikiApp;
+  app.state.data = built;
+  app.buildIndex();
+  return app;
+}
+
+let recipeLinkApp = null;
+try {
+  recipeLinkApp = loadAppForRecipeCheck();
+} catch (err) {
+  failures.push(`无法加载 site/app.js 来校验配方材料跳转：${err.message}`);
+}
+
+let recipeMaterials = 0;
+let recipeMaterialLinks = 0;
+if (recipeLinkApp) {
+  for (const item of built.items) {
+    if (!item.recipe) continue;
+    for (const chunk of String(item.recipe).split("、")) {
+      if (!chunk.trim()) continue;
+      const text = chunk.replace(/\[[^\]]*\]/g, "").trim();
+      const name = text.replace(/\s+\d+$/, "").trim();
+      if (!name) continue;
+      recipeMaterials += 1;
+      const target = byName.get(name);
+      if (!target) continue;
+      const rendered = recipeLinkApp.parseRecipe(chunk);
+      const anchored = [...rendered.matchAll(
+        /<a [^>]*class="xref"[^>]*data-target="([^"]+)"[^>]*>([^<]*)<\/a>/g
+      )].map((m) => ({ id: m[1], label: m[2] }));
+      const hit = anchored.find((a) => a.id === target.id && a.label === name);
+      if (hit) {
+        recipeMaterialLinks += 1;
+      } else {
+        failures.push(`条目「${item.name}」的配方材料「${name}」没有链到卡片 ${target.id}，前台点不动`);
+      }
+      // 除了名字，整份材料（图标 / 数量）也要能点；「A 或 B」这种一份写两样的不挂整份
+      if (!chunk.includes("或") && !rendered.includes(`class="recipe-entry" data-target="${target.id}"`)) {
+        failures.push(`条目「${item.name}」的配方材料「${name}」没挂整份跳转，点图标或数量没反应`);
+      }
+      for (const a of anchored) {
+        if (!byId.has(a.id)) failures.push(`条目「${item.name}」的配方里有指向不存在条目的链接：${a.id}`);
+      }
+    }
+  }
+}
+
 // ---- 7. 详情正文里的图片：必须真实存在，且必须真的渲染出来 ----
 // 两种写法都要照顾到：
 //   行内小图标  [images/xxx.png]        与制作配方同款，渲染成 <img class="recipe-icon">
@@ -386,6 +447,7 @@ for (const item of built.items) {
   console.log(`  条目 ${built.items.length} 个（data.json 可见 ${rawVisible.length} 个）`);
   console.log(`  词条自动跳转：别名 ${xrefOk} / ${built.tele.length} 条生效；共 ${xrefTerms.length} 个跳转词，其中条目名自带 ${selfLinked} 个`);
   console.log(`  配方法 ${recipes} 条，其中图标 ${icons} 个，缺失 ${missingIconFiles} 个`);
+  console.log(`  配方材料：${recipeMaterials} 个材料名，其中 ${recipeMaterialLinks} 个有同名卡片，已渲染成可点链接`);
   console.log(`  详情正文图片：${detailItemsWithRefs} 个条目共 ${detailRefs} 处行内图标 + ${detailBlockRefs} 处整段插图，渲染出 ${detailIconsRendered} 个，缺失 ${detailRefsMissing} 个`);
   console.log(`  卡片图片：${withImages.length} 个条目带图，缺失 ${missingCardImages} 个`);
   console.log(`  详情正文结构：小标题 ${detailTypeCount.heading} 个、缩进条目组 ${detailTypeCount.sub} 组、数据表 ${detailTypeCount.table} 个、普通文字 ${detailTypeCount.text} 块，丢字 ${structureLost} 处`);

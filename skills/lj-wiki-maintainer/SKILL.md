@@ -48,7 +48,7 @@ tools/build_content.py  →  python tools/build_content.py  →  data.json  → 
 $env:PYTHONUTF8="1"
 python tools/build_content.py        # 重建 + 丢失条目护栏
 python tools/validate_content.py     # 无错误；会报 ** 误用、空卷目
-node   tools/verify_site.js          # 没有失败项；查配方图标/正文插图/卡片图缺失
+node   tools/verify_site.js          # 没有失败项；查配方图标/配方材料跳转/正文插图/卡片图缺失
 python tools/check_fonts.py          # 三款字体不缺字
 ```
 
@@ -73,7 +73,7 @@ python tools/check_fonts.py          # 三款字体不缺字
 
 ## 6. 跳转与图片
 
-- **自动链接**：所有卡片名（含 `TELE` 别名）在正文里会自动变 `<a>`。
+- **自动链接**：所有卡片名（含 `TELE` 别名）在正文和配方材料名里会自动变 `<a>`；材料有同名卡片时，整份材料（图标 + 名字 + 数量）都能点进那张卡，原版材料没有词条就保持纯文本。
 - **别名**：`TELE = [("目标id", "词1,词2")]`。写到卡里的小节名、招式名、别名都要在这里登记，否则点不动（事故：五个神通名在更新日志里不可点）。
 - **卡片图**：`images/lingjie/showcase/<id>.png`（`图片` 字段）；没有则 `icon_path(id)`。
 - **正文插图**：`[[图片:路径|说明]]`。

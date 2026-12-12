@@ -631,9 +631,16 @@ function parseRecipe(recipe) {  const raw = String(recipe ?? "");
       if (xref) return xrefHtml(xref[1].trim());
       const image = part.match(/^\[([^\]]+)\]$/);
       if (image) return `<img class="recipe-icon" src="${escapeHtml(image[1].trim())}" alt="" loading="lazy" onerror="this.style.display='none'">`;
-      return `<span>${highlightEscaped(part)}</span>`;
+      // 材料名和正文一样自动变链接：有同名卡片的（灵界的材料基本都有）点一下就跳过去，
+      // 原版材料站里没词条，匹配不到就保持纯文本，不会出现点了没反应的假链接。
+      return `<span>${renderAutoXrefs(part)}</span>`;
     }).join("");
-    return `<span class="recipe-entry">${html}</span>`;
+    // 整份材料（图标 + 名字 + 数量）都能点：名字本身已经是链接，这里把同一份材料的
+    // 图标和数量也挂上同一个目标，免得玩家点了图标没反应。一份里塞了两样东西的
+    // （「A 或 B」这种）不挂，否则点没词条的那一样也会跳到另一样去。
+    const targets = Array.from(new Set(Array.from(html.matchAll(/data-target="([^"]+)"/g), (m) => m[1])));
+    const entryTarget = targets.length === 1 && !chunk.includes("或") ? ` data-target="${escapeHtml(targets[0])}"` : "";
+    return `<span class="recipe-entry"${entryTarget}>${html}</span>`;
   }).join("");
 }
 
@@ -1370,6 +1377,15 @@ function wireEvents() {
       event.stopPropagation();
       closeModal();
       jumpToItem(xref.dataset.target);
+      return;
+    }
+    // 配方里整份材料都当链接：点图标或数量也跳到同一个词条（名字本身是 .xref，上面已接住）
+    const recipeEntry = event.target.closest(".recipe-entry[data-target]");
+    if (recipeEntry) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeModal();
+      jumpToItem(recipeEntry.dataset.target);
       return;
     }
     const action = event.target.closest("[data-action]");
